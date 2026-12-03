@@ -340,12 +340,14 @@
       <input id="vfId" inputmode="numeric" maxlength="6" placeholder="6 digits" required>
       <label for="vfDob">Date of birth</label>
       <input id="vfDob" type="date" required>
+      <label for="vfPhone">Mobile number (optional)</label>
+      <input id="vfPhone" type="tel" inputmode="tel" maxlength="20" placeholder="604 555 0142">
       <div class="vf-error" id="vfError"></div>
       <div class="vf-actions">
         <button type="button" class="vf-cancel" onclick="skipVerify()">Skip</button>
         <button type="submit" class="vf-submit" id="vfSubmit">Start chat</button>
       </div>
-      <div class="vf-lock">Demo only: synthetic data. Try 900417 / 1999-03-14.</div>
+      <div class="vf-lock">Demo only: synthetic data. Try 900417 / 1999-03-14 / 604 555 0142.</div>
     </form>
   </div>
 </div>
@@ -369,6 +371,7 @@
     document.getElementById("vfError").textContent = "";
     document.getElementById("vfId").value = "";
     document.getElementById("vfDob").value = "";
+    document.getElementById("vfPhone").value = "";
     document.getElementById("vfSubmit").disabled = false;
     document.getElementById("vfOverlay").classList.add("open");
     setTimeout(function () { document.getElementById("vfId").focus(); }, 50);
@@ -382,10 +385,29 @@
   // so they travel with the first message. Then opens the Messenger.
   // Genesys only reads them with the FIRST message of a conversation, so any earlier conversation
   // is cleared first (needs "clear conversation" allowed in the Messenger configuration).
-  function submitVerify(id, dob) {
+  // Optional mobile number -> stbc_chat_phone, digits only with the country code (16045550142), which is what
+  // "STBC Agent Script v4 (AVA chat)" expects. "" when left empty, null when it isn't a Canadian number.
+  function toChatPhone(raw) {
+    var d = (raw || "").replace(/\D/g, "");
+    if (d === "") return "";
+    if (d.length === 10) return "1" + d;
+    if (d.length === 11 && d.charAt(0) === "1") return d;
+    return null;
+  }
+
+  // Reads and checks the phone field; shows the error and returns null when it's invalid.
+  function readPhone() {
+    var phone = toChatPhone(document.getElementById("vfPhone").value);
+    if (phone === null) {
+      document.getElementById("vfError").textContent = "Please enter a 10-digit Canadian mobile number, or leave it empty.";
+    }
+    return phone;
+  }
+
+  function submitVerify(id, dob, phone) {
     function setAndOpen() {
       Genesys("command", "Database.set",
-        { messaging: { customAttributes: { stbc_chat_id: id, stbc_chat_dob: dob } } },
+        { messaging: { customAttributes: { stbc_chat_id: id, stbc_chat_dob: dob, stbc_chat_phone: phone } } },
         function () {
           console.log("Pre-chat details set");
           closeVerifyForm();
@@ -420,13 +442,15 @@
     setTimeout(go, 1500);
   }
 
-  // Skipping verification also starts a fresh conversation, with the details blanked,
-  // so values from an earlier verified chat are never reused.
+  // Skipping verification also starts a fresh conversation, with the ID and date of birth blanked,
+  // so values from an earlier verified chat are never reused. The phone number, if given, is still sent.
   function skipVerify() {
+    var phone = readPhone();
+    if (phone === null) return;
     closeVerifyForm();
     function blankAndOpen() {
       Genesys("command", "Database.set",
-        { messaging: { customAttributes: { stbc_chat_id: "", stbc_chat_dob: "" } } },
+        { messaging: { customAttributes: { stbc_chat_id: "", stbc_chat_dob: "", stbc_chat_phone: phone } } },
         openMessenger, openMessenger);
     }
     clearThen(blankAndOpen);
@@ -439,9 +463,11 @@
     var err = document.getElementById("vfError");
     if (!/^\d{6}$/.test(id)) { err.textContent = "Please enter your 6-digit SkilledTradesBC ID."; return; }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(dob)) { err.textContent = "Please enter your date of birth."; return; }
+    var phone = readPhone();
+    if (phone === null) return;
     err.textContent = "";
     document.getElementById("vfSubmit").disabled = true;
-    submitVerify(id, dob);
+    submitVerify(id, dob, phone);
   });
 
   // The page's own buttons are the only way into the chat, so the verification panel always comes first:
